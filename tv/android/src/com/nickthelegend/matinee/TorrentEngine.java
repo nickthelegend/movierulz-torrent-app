@@ -340,14 +340,15 @@ final class TorrentEngine {
 
     synchronized String storage() {
         long used = sizeOf(dataDir);
-        long free = 0;
+        long free = 0, total = 0;
         try {
             StatFs fs = new StatFs(dataDir.getPath());
             free = fs.getAvailableBytes();
+            total = fs.getTotalBytes();
         } catch (Exception ignored) {
         }
         try {
-            return new JSONObject().put("used", used).put("free", free).toString();
+            return new JSONObject().put("used", used).put("free", free).put("total", total).put("available", total > 0).toString();
         } catch (Exception e) {
             return "{}";
         }

@@ -39,6 +39,9 @@ try {
   await page.evaluateOnNewDocument(({ base }) => {
     window.bridgeCalls = [];
     window.MatineeNative = {
+      startMoviePage: input => { window.testMoviePath = input; return 'movie'; },
+      pollMoviePage: () => JSON.stringify({ phase: 'ready', url: 'https://www.5movierulz.mortgage/movies/', html: window.testMoviePath?.includes('search_movies') ? '<div id="main"></div>' : '<div class="boxed film"><a href="/home-bunny-2026-999.html" title="Home Bunny (2026) HDRip [Telugu]"><img src="https://www.5movierulz.mortgage/uploads/bunny.jpg"></a></div>' }),
+      cancelMoviePage: () => {}, clearMovieCache: () => {},
       torrents: () => true, status: () => '[]', storage: () => '{}', version: () => 'test',
       prepareTorrent: (...args) => { window.bridgeCalls.push(['prepare', ...args]); return true; },
       torrentFiles: () => JSON.stringify({ phase: 'ready', files: [{ name: 'Bunny/Bunny.mp4', size: 150000000 }, { name: 'Bunny/setup.exe', size: 1000 }] }),
@@ -50,8 +53,8 @@ try {
   await page.goto(base);
   await page.waitForFunction(() => window.__matinee?.state().shelves.some(s => s.state === 'ok'));
   assert.equal(await page.evaluate(() => Catalog.searchApi()), '');
-  assert.equal((await page.evaluate(() => Catalog.find('bunny'))).length, 1);
-  console.log('PASS Archive search works with companion disabled');
+  assert.equal((await page.evaluate(() => Catalog.find('bunny'))).length, 0);
+  console.log('PASS No default Archive results when companion is disabled');
 
   // Configure through the actual D-pad About action and native/browser prompt.
   for (const key of ['ArrowLeft', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
@@ -67,10 +70,10 @@ try {
 
   await page.evaluate(() => window.__matineeNativeKey('search'));
   await page.keyboard.type('bunny');
-  await page.waitForFunction(() => /2 results for/.test(document.querySelector('.search h2').textContent));
+  await page.waitForFunction(() => /1 result for/.test(document.querySelector('.search h2').textContent));
   assert.match(await page.$eval('.search .grid', e => e.textContent), /Big Buck Bunny/);
   await page.screenshot({ path: path.join(here, 'out/torrent-search.png') });
-  console.log('PASS Search combines Archive and external torrent results');
+  console.log('PASS Search shows external torrents without Archive results');
 
   for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
@@ -102,9 +105,9 @@ try {
   const offline = await page.evaluate(async id => (await Catalog.item(id)).videos.length, details.id);
   assert.equal(offline, 1);
   const fallback = await page.evaluate(async () => ({ count: (await Catalog.find('bunny')).length, notice: Catalog.searchNotice }));
-  assert.equal(fallback.count, 1);
+  assert.equal(fallback.count, 0);
   assert.match(fallback.notice, /Torrent search/);
-  console.log('PASS Saved metadata survives restart and Archive search survives API failure');
+  console.log('PASS Saved metadata survives restart and API failures are reported');
   const invalid = await page.evaluate(() => { try { Catalog.setSearchApi('javascript:alert(1)'); return false; } catch { return true; } });
   assert.ok(invalid);
   assert.deepEqual(errors, []);
@@ -133,13 +136,14 @@ try {
   assert.equal(await page.evaluate(() => window.__matinee.state().focus), 'Torrent search: on');
   await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(() => Catalog.hasTorrentSearch()), false);
-  assert.equal((await page.evaluate(() => Catalog.find('bunny'))).length, 1);
+  assert.equal((await page.evaluate(() => Catalog.find('bunny'))).length, 0);
   await page.reload();
   assert.equal(await page.evaluate(() => Catalog.hasTorrentSearch()), false);
   await page.evaluate(() => Catalog.setDirectSearchEnabled(true));
   assert.equal(await page.evaluate(() => Catalog.hasTorrentSearch()), true);
   assert.deepEqual(errors, []);
-  console.log('PASS D-pad toggle disables direct providers, keeps Archive search, and persists across restart');
+  assert.ok(!requests.some(url => url.includes('archive.org/advancedsearch')));
+  console.log('PASS Search toggle persists and Home/Search make no Archive catalogue requests');
 } finally {
   await browser.close();
   await Promise.all([new Promise(r => api.close(r)), new Promise(r => web.close(r))]);

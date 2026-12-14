@@ -1,24 +1,25 @@
 # Matinee
 
-[Download Android TV APK 1.0.2](https://github.com/nickthelegend/movierulz-torrent-app/raw/refs/heads/master/tv/android/out/matinee-1.0.2.apk)
+[Download Android TV APK 1.0.3](https://github.com/nickthelegend/movierulz-torrent-app/raw/refs/heads/master/tv/android/out/matinee-1.0.3.apk)
 
-An Android TV app for classic films and TV series that are free to watch: public domain and Creative Commons titles
-from the Internet Archive. It streams over BitTorrent, using the Archive's own torrents and web seeds, and can save
-titles to the TV for offline viewing. You control everything with the remote's D-pad.
+An Android TV movie app built around Movierulz. Browse language categories with Telugu first, search inside Movies,
+choose a torrent version, stream over BitTorrent, and save titles for offline viewing. Everything works with the
+remote's D-pad and runs on the TV without a computer or companion server.
 
 ## What's in it
 
-- **Home:** Continue watching, then shelves for Most watched, Classic TV, Film noir, Comedy, Sci-fi and horror,
-  Westerns, Silent films, and Cartoons.
+- **Home:** Telugu movies first, then Continue watching when available, Latest movies, Tamil, Hindi, Malayalam,
+  and English movies. No Archive shelves or default sample torrents.
 - **Details:** Play or Resume, Start over, Save for offline, and the episode list for a series.
 - **Movies:** Movierulz titles and covers, page navigation, movie information, and torrent version selection.
 - **Search:** an on-screen keyboard; a physical keyboard also works. Includes Movierulz and the other indexers.
-- **Saved:** download progress, pause and resume, delete, and the storage used.
+- **Downloads:** free space, total TV storage, space used by Matinee downloads, download progress, pause/resume, and delete.
+  Storage updates while downloading; a full disk correctly shows 0 B free.
 - **Player:** seeking that speeds up while you hold the button, next and previous episode, an Up next card,
   remembered positions, and an automatic switch to another copy of the film if one fails.
 
-The home catalogue only shows items whose licence is public domain or Creative Commons, and it filters out adult titles.
-Optional torrent search results come from external providers and do not have verified licence information.
+The catalogue filters adult titles. Movie and torrent metadata comes from external providers and has no verified
+licence information. Home and Search no longer request Internet Archive catalogue results.
 
 ## Movierulz movies
 
@@ -26,6 +27,17 @@ The **Movies** tab browses `https://www.5movierulz.mortgage/` directly on the TV
 quality and poster URLs from the movie catalogue, follows the site's Next links, and remembers your position when
 you return from a detail page. Select a movie to see its synopsis, director, cover, and deduplicated torrent
 versions. Choose a size/quality to open that magnet in the existing video-only player and saving flow.
+
+Use **Movies → Search movies**, or the remote's Search key while in Movies, to open a dedicated TV keyboard.
+That search retains its own query and focus independently from global Search, filters out TV episodes, and queries
+Movierulz plus the enabled movie indexers. Results appear as each source responds, so a slow or blocked Movierulz
+request does not delay working movie-indexer results. Back returns to the same query; Clear returns to the latest
+movies. Enter at least three characters. Play/Pause on the keyboard retries the current query.
+
+Home uses Movierulz category pages, not generic torrent feeds. The structured language shelves are cached locally
+for five minutes and remain available as an explicitly marked saved catalogue when the site later fails. Telugu
+stays first even when Continue watching exists. Previously watched Archive titles are not shown on Home; existing
+saved files are not deleted.
 
 The Android HTML client follows HTTP **301, 302, 303, 307 and 308**, including relative Location headers and moves
 to another numbered Movierulz domain. It validates each destination, limits redirect chains, detects loops, and
@@ -49,15 +61,17 @@ Verification:
 ```bash
 sh tv/tests/java/site-http.sh
 cd tv/tests && node movierulz.mjs
+cd tv/tests && node movies-search.mjs
 # Debug APK running on an emulator; reads HTML and magnets only, without starting movie torrents:
 cd tv/tests && node movierulz-live.mjs
+cd tv/tests && node movies-search-live.mjs
 ```
 
 ## Standalone TV torrent search
 
 Install the updated APK and search normally. **No computer, Node service, Prowlarr server, API key, or server address
 is needed.** Android contacts the providers over HTTPS itself, with background requests, timeouts, cancellation,
-and a small in-memory cache. It combines their results with Internet Archive results. Enter at least three
+and a small in-memory cache. It combines their results with Movierulz matches. Enter at least three
 characters for torrent search. **About → Torrent search: on/off** controls external search; it defaults to on.
 Existing companion-server addresses are ignored on the updated Android app.
 
@@ -120,13 +134,10 @@ The app runs [jlibtorrent](https://github.com/frostwire/frostwire-jlibtorrent) 1
 `127.0.0.1`. The `<video>` element reads from that server, and the server asks libtorrent for the pieces under the
 read position first.
 
-When BitTorrent is slow, the app fetches pieces straight from `archive.org/download/…` with HTTP range requests and
-hands them to libtorrent, which hash-checks them like any other data. This happens in two cases:
-
-- the player has waited 2.5 s for a piece;
-- a title has stayed under 64 KB/s for 6 s.
-
-With this, playback typically starts in about 10 s and a seek resumes in under 10 s.
+Movierulz versions and external indexer results stream from reachable BitTorrent peers. Playback starts after
+metadata and enough video pieces arrive; startup time depends on peer availability and the chosen video's codec.
+The Archive HTTP assistance code remains only for compatibility with old saved titles. It is not used for new
+Movierulz torrents, Home shelves, or catalogue searches.
 
 ## Video files only
 
@@ -170,8 +181,8 @@ cd android && DEBUG=1 ./build.sh
 
 | Build | Output | Notes |
 |---|---|---|
-| Release | `android/out/matinee-1.0.2.apk` | |
-| Debug (`DEBUG=1`) | `android/out/matinee-1.0.2-debug.apk` | WebView DevTools on, stream logging on, `/debug/<id>/<file>` route |
+| Release | `android/out/matinee-1.0.3.apk` | |
+| Debug (`DEBUG=1`) | `android/out/matinee-1.0.3-debug.apk` | WebView DevTools on, stream logging on, `/debug/<id>/<file>` route |
 
 The signing key is in `android/keystore/`, which is gitignored. Keep it private: an update must be signed with the
 same key.
@@ -179,16 +190,21 @@ same key.
 Install on a TV with ADB over the network:
 
 ```bash
-adb connect <tv-ip>:5555 && adb install -r android/out/matinee-1.0.2.apk
+adb connect <tv-ip>:5555 && adb install -r android/out/matinee-1.0.3.apk
 ```
 
 ## Tests
 
 `tests/` uses puppeteer-core:
 
-- `web.mjs`: a full walkthrough in headless Chrome.
-- The other `t*.mjs` scripts drive an Android TV emulator with real D-pad key events (`adb shell input keyevent`) and
-  read app state through WebView DevTools. Use the debug APK for these.
+- `movies-search.mjs`: Telugu-first Home, isolated Movies search, partial/blocked sources, clear/back behavior,
+  Downloads free/total storage, full/unreadable disks, and cached catalogue recovery.
+- `movierulz.mjs`: covers, pagination, movie information and version selection.
+- `torrent-search.mjs`: indexer/API integration, saved metadata and search settings; asserts no Archive catalogue requests.
+- `movies-search-live.mjs`: real Android TV language categories, Movies search and storage readings.
+- `torrent-native.mjs`: real Android torrent metadata, file guards and range streaming with a local fixture.
+- `web.mjs` and the older `t*.mjs` scripts are retained for the earlier Archive-focused builds. Use the current
+  scripts above for this Movierulz UI. Emulator scripts need the debug APK and WebView DevTools.
 
 ## Known limits
 

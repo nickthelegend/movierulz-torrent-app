@@ -82,19 +82,20 @@ try {
   assert.equal(await page.evaluate(() => window.__matinee.state().screen), 'movies');
   console.log('PASS Movie detail shows synopsis and deduplicated version choices, then resolves the selected magnet with its cover');
   // Up from first row -> header; next page, then previous page.
-  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.movies-head p').textContent.includes('Page 2'));
   assert.equal(await page.$$eval('.movies-grid .card', cards => cards.length), 2);
-  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.movies-head p').textContent.includes('Page 1'));
   console.log('PASS Pagination follows site Next links across the discovered domain and returns to the previous page');
   await page.evaluate(() => window.__matineeNativeKey('search'));
   await page.keyboard.type('fixture');
-  await page.waitForFunction(() => document.querySelector('.search h2').textContent.includes('1 result'));
-  assert.equal(await page.$$eval('.search .card', cards => cards.length), 1);
+  await page.waitForFunction(() => document.querySelector('.movies-search h2').textContent.includes('1 movie'));
+  assert.equal(await page.$$eval('.movies-search .card', cards => cards.length), 1);
   assert.ok(await page.evaluate(() => window.movieCalls.some(path => path.startsWith('/search_movies?s=fixture'))));
   assert.deepEqual(errors, []);
-  console.log('PASS Global Search includes Movierulz movie cards without needing a server');
+  assert.equal(await page.evaluate(() => window.__matinee.state().screen), 'moviesearch');
+  console.log('PASS Movies search includes Movierulz movie cards without needing a server');
   const cached = await page.evaluate(async () => { window.blockMovieSearch = true; const items = await Catalog.find('fixture'); return { count: items.length, notice: Catalog.searchNotice }; });
   assert.ok(cached.count >= 12);
   assert.match(cached.notice, /loaded movie pages/);

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const C = window.Catalog;
-  const archiveFind = C.find, archiveItem = C.item, archiveThumb = C.thumb, archivePage = C.pageUrl;
+  const archiveItem = C.item, archiveThumb = C.thumb, archivePage = C.pageUrl;
   const external = id => /^ts-[a-f0-9]{40}$|^tsr-[a-f0-9]{64}$/.test(id);
   const read = key => { try { return JSON.parse(localStorage.getItem('matinee.torrent.' + key)); } catch { return null; } };
   const write = (key, value) => localStorage.setItem('matinee.torrent.' + key, JSON.stringify(value));
@@ -72,13 +72,30 @@
   C.searchNotice = '';
   let searchController, searchVersion = 0;
   C.cancelSearch = () => { searchController?.abort(); searchVersion++; };
+  function torrentCard(item) {
+    const direct = item.magnet && /^[a-f0-9]{40}$/.test(item.hash);
+    const id = direct ? 'ts-' + item.hash : 'tsr-' + item.id;
+    const card = { id, title: C.plain(item.title), year: '', runtime: 0, license: '', tv: item.category === 'TV',
+      source: item.provider, about: [item.provider, item.size, item.seeds + ' seeders'].filter(Boolean).join(' · '), resultId: item.id,
+      ...(direct ? { magnet: item.magnet } : {}) };
+    const previous = records.get(id) || read(id);
+    if (previous?.poster) card.poster = previous.poster;
+    if (previous?.videos?.length && previous.magnet === card.magnet) card.videos = previous.videos;
+    remember(id, card);
+    return card;
+  }
+  C.searchMovieTorrents = async (text, { signal = new AbortController().signal } = {}) => {
+    if (!C.hasTorrentSearch()) return { items: [], warnings: ['Enable torrent search in About to include the other movie indexers.'] };
+    const data = C.directSearch() ? await directRequest(text, signal)
+      : await request('/api/search?' + new URLSearchParams({ q: text, category: 'Movies' }), signal);
+    return { items: (data.results || []).filter(item => item.category === 'Movies').map(torrentCard), warnings: data.warnings || [] };
+  };
   C.find = async text => {
     C.cancelSearch();
     const version = searchVersion;
     searchController = new AbortController();
-    if (!C.hasTorrentSearch()) { C.searchNotice = ''; return archiveFind(text); }
+    if (!C.hasTorrentSearch()) { C.searchNotice = ''; return []; }
     const results = await Promise.allSettled([
-      archiveFind(text),
       ...(C.directSearch() ? [directRequest(text, searchController.signal)] : [
         request('/api/search?' + new URLSearchParams({ q: text, category: 'Movies' }), searchController.signal),
         request('/api/search?' + new URLSearchParams({ q: text, category: 'TV' }), searchController.signal),
@@ -86,23 +103,13 @@
     ]);
     if (version !== searchVersion) return [];
     const warnings = [], seen = new Set(), out = [];
-    results.forEach((result, index) => {
-      if (result.status === 'rejected') { warnings.push((index ? 'Torrent search: ' : 'Internet Archive: ') + result.reason.message); return; }
-      if (!index) { out.push(...result.value); return; }
+    results.forEach(result => {
+      if (result.status === 'rejected') { warnings.push('Torrent search: ' + result.reason.message); return; }
       warnings.push(...(result.value.warnings || []));
       for (const item of result.value.results || []) {
         if (seen.has(item.id)) continue;
         seen.add(item.id);
-        const direct = item.magnet && /^[a-f0-9]{40}$/.test(item.hash);
-        const id = direct ? 'ts-' + item.hash : 'tsr-' + item.id;
-        const card = { id, title: C.plain(item.title), year: '', runtime: 0, license: '', tv: item.category === 'TV',
-          source: item.provider, about: [item.provider, item.size, item.seeds + ' seeders'].filter(Boolean).join(' · '), resultId: item.id,
-          ...(direct ? { magnet: item.magnet } : {}) };
-        const previous = records.get(id) || read(id);
-        if (previous?.poster) card.poster = previous.poster;
-        if (previous?.videos?.length && previous.magnet === card.magnet) card.videos = previous.videos;
-        remember(id, card);
-        out.push(card);
+        out.push(torrentCard(item));
       }
     });
     C.searchNotice = [...new Set(warnings)].join('. ');

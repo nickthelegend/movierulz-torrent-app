@@ -1,10 +1,6 @@
-/* Matinee: classic films and TV for Android TV, from the Internet Archive's public-domain and Creative Commons
-   collections. Every screen is driven by the remote's D-pad: each screen keeps its own focus position and moves an
-   ".on" class; the rail on the left opens with Left from the first column.
-
-   In the Android app (window.MatineeNative) films play over BitTorrent through a local stream server, using the
-   Archive's own torrents (which also download straight from archive.org as a web seed); saved titles play offline.
-   In a plain browser they stream straight from archive.org. */
+/* Matinee: Movierulz language shelves, movie search, and BitTorrent playback on Android TV.
+   Every screen is driven by the remote's D-pad; the rail opens with Left from the first column.
+   Saved videos play offline. Legacy saved titles retain their original playback compatibility. */
 (function () {
   "use strict";
 
@@ -285,7 +281,7 @@
     const p = it.cont ? Pos.get(it.id, it.file) : null;
     const meta = it.cont ? contMeta(it) : [it.year, it.language || (it.tv ? "TV series" : mins(it.runtime)), it.quality].filter(Boolean).join(" · ");
     const c = h(`<div class="card">
-      <div class="still"><img alt="" loading="lazy" src="${esc(C.thumb(it.id))}"></div>
+      <div class="still"><img alt="" loading="lazy" src="${esc(it.poster || C.thumb(it.id))}"></div>
       ${it.tv ? '<span class="c-tag">TV</span>' : ""}
       <div class="c-title">${esc(it.cont ? C.clean(it.title) : it.title)}</div>
       <div class="c-meta">${esc(meta)}</div>
@@ -330,7 +326,7 @@
     shelves: [], si: 0, built: false, offlineShown: false,
     build() {
       this.r = refs(this.el);
-      this.shelves = C.SHELVES.map((def) => this.makeShelf(def));
+      this.shelves = window.MovieSite.HOME_SHELVES.map((def) => this.makeShelf(def));
       this.built = true;
       this.syncContinue();
       this.loadAll(false);
@@ -353,12 +349,12 @@
       this.r.in.appendChild(frag);
     },
     syncContinue() {
-      const items = Hist.list.map((x) => ({ ...x, cont: true }));
+      const items = Hist.list.filter(x => x.source === "Movierulz" || x.id.startsWith("mr-")).map((x) => ({ ...x, cont: true }));
       let s = this.shelves.find((x) => x.def.id === "continue");
       if (items.length && !s) {
         s = this.makeShelf({ id: "continue", title: "Continue watching" });
-        this.shelves.unshift(s);
-        if (this.focused) this.si++;
+        this.shelves.splice(1, 0, s);
+        if (this.focused && this.si >= 1) this.si++;
       } else if (!items.length && s) {
         const i = this.shelves.indexOf(s);
         this.shelves.splice(i, 1);
@@ -378,7 +374,8 @@
       s.state = "loading";
       this.renderShelf(s);
       try {
-        s.items = await C.shelf(s.def, { fresh });
+        s.items = await window.MovieSite.shelf(s.def, { fresh });
+        s.stale = !!s.items.stale;
         s.state = s.items.length ? "ok" : "empty";
         s.tries = 0;
       } catch (e) {
@@ -396,7 +393,7 @@
       const real = this.shelves.filter((x) => x.def.id !== "continue");
       if (!this.offlineShown && real.every((x) => x.state === "error")) {
         this.offlineShown = true;
-        toast(TORRENTS ? "Can't reach the Internet Archive. Saved titles still play." : "Can't reach the Internet Archive. Check the connection.", 6000);
+        toast("Can't reach Movierulz. Try Movies search or play a saved title.", 6000);
       }
     },
     reload() { this.offlineShown = false; this.loadAll(true); },
@@ -408,7 +405,7 @@
       if (s.state === "loading") {
         for (let i = 0; i < 6; i++) t.appendChild(h(`<div class="card skel"><div class="still"></div><div class="c-title">&nbsp;</div></div>`));
       } else if (s.state === "error" || s.state === "empty") {
-        const msg = s.state === "error" ? "Couldn't reach the Internet Archive." : "Nothing on this shelf right now.";
+        const msg = s.state === "error" ? "Couldn't load this Movierulz category." : "No movies in this category right now.";
         const box = h(`<div class="state"><span>${esc(msg)}</span><div class="btn small">${I.refresh}<span>Try again</span></div></div>`);
         t.appendChild(box);
         s.cards = [box.querySelector(".btn")];
@@ -416,7 +413,7 @@
         const frag = document.createDocumentFragment();
         for (const it of s.items) { const c = card(it); frag.appendChild(c); s.cards.push(c); }
         t.appendChild(frag);
-        if (s.def.id !== "continue") s.count.textContent = plural(s.items.length, "title", "titles");
+        if (s.def.id !== "continue") s.count.textContent = plural(s.items.length, "title", "titles") + (s.stale ? " · saved catalogue" : "");
       }
       this.scrollTrack(s);
     },
@@ -444,23 +441,23 @@
         const s = this.shelves[this.si];
         if (!s) return;
         const it = s.state === "ok" ? s.items[s.idx] : null;
-        const kind = !it ? s.def.title : it.cont ? "Continue watching" : it.tv ? "TV series" : it.runtime && it.runtime < 2400 ? "Short film" : "Feature film";
+        const kind = it?.cont ? "Continue watching" : s.def.title;
         this.r.kick.innerHTML = `<span class="n">${two(this.si + 1)}</span>&nbsp;&nbsp;${esc(kind)}`;
-        this.still(it ? C.thumb(it.id) : "");
+        this.still(it ? it.poster || C.thumb(it.id) : "");
         if (!it) {
           this.r.title.textContent = "Matinee";
           this.r.meta.innerHTML = "";
-          this.r.about.textContent = s.state === "loading" ? "Classic films and television, free to watch. Loading the programme from the Internet Archive…"
-            : "Classic films and television, free to watch, from the Internet Archive.";
+          this.r.about.textContent = s.state === "loading" ? "Loading " + s.def.title + " from Movierulz…"
+            : "Telugu first, then the latest movies and language categories from Movierulz. Open Movies to search.";
           Backdrop.set("");
           return;
         }
         this.r.title.textContent = it.cont ? C.clean(it.title) : it.title;
         const ep = it.cont && (it.tv || it.multi) ? C.episodeName(it.file, it.title) : null;
-        const bits = [it.year, it.tv ? "TV series" : mins(it.runtime), ep && [ep.se, ep.name].filter(Boolean).join(" "), it.cont ? contMeta(it).split(" · ").pop() : ""];
+        const bits = [it.year, it.language || (it.tv ? "TV series" : mins(it.runtime)), it.quality, ep && [ep.se, ep.name].filter(Boolean).join(" "), it.cont ? contMeta(it).split(" · ").pop() : ""];
         this.r.meta.innerHTML = bits.filter(Boolean).map((b) => `<span>${esc(b)}</span>`).join("") + (it.license ? `<span class="lic">${esc(it.license)}</span>` : "");
         this.r.about.textContent = it.about || "";
-        Backdrop.set(C.thumb(it.id));
+        Backdrop.set(it.poster || C.thumb(it.id));
       }, 80);
     },
     /** The focused title's still in the marquee arch; fades in once loaded. */
@@ -675,12 +672,13 @@
 
   // ---- Search ----------------------------------------------------------------------------------------------
   const LETTERS = "abcdefghijklmnopqrstuvwxyz1234567890".split("");
-  const Search = {
-    el: h(`<section class="screen search hidden">
+  function makeSearch(moviesOnly = false) { return {
+    moviesOnly, screen: moviesOnly ? "moviesearch" : "search", notice: "", pending: [], requestVersion: 0,
+    el: h(`<section class="screen search ${moviesOnly ? "movies-search" : ""} hidden">
       <div class="s-left">
-        <div class="s-field">${I.search}<span data-r="q"></span><span class="caret"></span><span class="ph" data-r="ph">Search classic films and TV</span></div>
+        <div class="s-field">${I.search}<span data-r="q"></span><span class="caret"></span><span class="ph" data-r="ph">${moviesOnly ? "Search movies" : "Search movies and TV"}</span></div>
         <div class="keys" data-r="keys"></div>
-        <div class="s-hint" data-r="notice">Try Chaplin, Lone Ranger, Nosferatu or Bonanza.</div>
+        <div class="s-hint" data-r="notice">Search Movierulz and the enabled indexers.</div>
       </div>
       <div class="s-right"><h2 data-r="head"></h2><div class="grid-wrap"><div class="grid" data-r="grid"></div></div></div>
     </section>`),
@@ -698,7 +696,13 @@
     enter() {
       if (!this.built) this.build();
       Backdrop.set("");
+      if (this.needsRetry && this.q.trim()) { this.needsRetry = false; this.run(); }
       this.refocus();
+    },
+    leave() {
+      clearTimeout(this.t); this.controller?.abort(); this.requestVersion++;
+      if (!this.moviesOnly) C.cancelSearch();
+      if (this.state === "loading" || this.pending.length) this.needsRetry = true;
     },
     playerClosed() { this.refocus(); },
     keyAt() { return this.kr < 6 ? this.kr * 6 + this.kc : 36 + Math.floor(this.kc / 2); },
@@ -706,42 +710,59 @@
       this.state = "loading";
       this.renderResults();
       try {
-        const r = await C.shelf(C.SHELVES[0]);
+        const r = (await window.MovieSite.list()).items;
         if (this.q) return;
         this.results = r;
         this.state = "popular";
       } catch (e) {
         if (this.q) return;
         this.results = [];
-        this.state = "idle";
+        this.state = this.moviesOnly ? "error" : "idle";
+        this.err = e.message;
       }
       this.renderResults();
     },
     type(ch) {
-      if (this.q.length >= 40) return;
+      if (this.q.length >= (this.moviesOnly ? 80 : 40)) return;
       if (ch === " " && (!this.q || this.q.endsWith(" "))) return;
       this.q += ch;
       this.changed();
     },
     changed() {
-      C.cancelSearch();
+      this.controller?.abort(); this.requestVersion++; this.ri = 0; this.notice = ""; this.pending = [];
+      if (!this.moviesOnly) C.cancelSearch();
       this.r.q.textContent = this.q;
       this.r.ph.classList.toggle("hidden", !!this.q);
       clearTimeout(this.t);
       if (!this.q.trim()) { this.showPopular(); return; }
+      if (this.moviesOnly && this.q.trim().length < 3) { this.results = []; this.state = "short"; this.renderResults(); return; }
       this.state = "loading";
       this.renderResults();
       this.t = setTimeout(() => this.run(), 650);
     },
     async run() {
-      const q = this.q;
+      const q = this.q, version = ++this.requestVersion;
+      this.controller?.abort();
+      const controller = this.controller = new AbortController();
+      const update = result => {
+        if (q !== this.q || version !== this.requestVersion || controller.signal.aborted) return;
+        this.results = result.items;
+        this.notice = result.warning || ""; this.pending = result.pending || [];
+        this.state = this.results.length ? "ok" : this.pending.length ? "loading" : "empty";
+        this.renderResults();
+      };
       try {
+        if (this.moviesOnly) {
+          const result = await window.MovieSite.findMovies(q, { signal: controller.signal, onUpdate: update });
+          update(result);
+          return;
+        }
         const r = await C.find(q);
-        if (q !== this.q) return;
+        if (q !== this.q || version !== this.requestVersion || controller.signal.aborted) return;
         this.results = r;
         this.state = r.length ? "ok" : "empty";
       } catch (e) {
-        if (q !== this.q) return;
+        if (q !== this.q || version !== this.requestVersion || controller.signal.aborted) return;
         this.results = [];
         this.state = "error";
         this.err = e.message;
@@ -750,20 +771,29 @@
     },
     renderResults() {
       const r = this.r, g = r.grid;
+      const focusedId = this.cards?.[this.ri]?._it?.id;
       g.innerHTML = "";
       this.cards = [];
-      this.ri = 0;
       g.style.transform = "";
       const st = this.state;
-      r.head.textContent = st === "popular" ? "Most watched" : st === "ok" ? plural(this.results.length, "result", "results") + " for “" + this.q.trim() + "”" : st === "loading" ? (C.hasTorrentSearch() ? "Searching the Archive and torrent providers…" : "Searching the Internet Archive…") : "";
-      r.notice.textContent = C.searchNotice && st !== "loading" && st !== "popular" ? C.searchNotice
-        : C.hasTorrentSearch() ? (C.directSearch() ? "Search runs on this TV. Enter at least 3 characters for torrent results." : "Searching the Archive and your torrent providers.") : "Try Chaplin, Lone Ranger, Nosferatu or Bonanza.";
+      if (this.moviesOnly) {
+        r.head.textContent = st === "popular" ? "Latest movies" : st === "ok" ? plural(this.results.length, "movie", "movies") + " for “" + this.q.trim() + "”" : st === "loading" ? "Searching movies…" : "Search movies";
+        r.notice.textContent = [this.pending.length ? "Still searching: " + this.pending.join(", ") : "", this.notice].filter(Boolean).join(". ")
+          || "Movies only · Movierulz and the public movie indexers. Enter at least 3 characters.";
+      } else {
+        r.head.textContent = st === "popular" ? "Latest movies" : st === "ok" ? plural(this.results.length, "result", "results") + " for “" + this.q.trim() + "”" : st === "loading" ? "Searching movie and torrent sources…" : "";
+        r.notice.textContent = C.searchNotice && st !== "loading" && st !== "popular" ? C.searchNotice
+          : "Search Movierulz and the enabled indexers. Enter at least 3 characters for torrent results.";
+      }
       if (st === "loading") g.appendChild(h(`<div class="spinner"></div>`));
-      else if (st === "empty") g.appendChild(h(`<p class="s-msg">${C.hasTorrentSearch() ? 'No matching films or TV found.' : 'Nothing free to watch matches this search. The Archive catalogue includes public-domain and Creative Commons titles.'}</p>`));
-      else if (st === "error") g.appendChild(h(`<p class="s-msg">Search failed (${esc(this.err)}). Try again in a moment.</p>`));
+      else if (st === "short") g.appendChild(h(`<p class="s-msg">Enter at least 3 characters to search movies. Use Clear to return to the latest movies.</p>`));
+      else if (st === "empty") g.appendChild(h(`<p class="s-msg">${this.moviesOnly ? "No matching movies from the sources that responded. Try another title or clear the search to browse." : 'No matching titles from the sources that responded. Try another title.'}</p>`));
+      else if (st === "error") g.appendChild(h(`<p class="s-msg">Search failed (${esc(this.err)}). ${this.moviesOnly ? (this.q ? "Press Play/Pause to retry, or clear the search to browse." : "Type a title to search the other movie indexers.") : "Try again in a moment."}</p>`));
       else for (const it of this.results) { const c = card(it); g.appendChild(c); this.cards.push(c); }
+      const restored = this.cards.findIndex(c => c._it.id === focusedId);
+      this.ri = restored >= 0 ? restored : clamp(this.ri, 0, Math.max(0, this.cards.length - 1));
       if (this.zone === "grid" && !this.cards.length) this.zone = "keys";
-      if (curName === "search" && !Rail.open && !Dialog.active && !Player.active) this.refocus();
+      if (curName === this.screen && !Rail.open && !Dialog.active && !Player.active) this.refocus();
     },
     refocus() {
       if (this.zone === "grid" && this.cards.length) {
@@ -784,6 +814,7 @@
       else if (this.q) { this.q = ""; this.changed(); }
     },
     key(k, e) {
+      if (this.moviesOnly && this.zone === "keys" && this.q.trim().length >= 3 && (k === "play" || k === "playpause")) { this.state = "loading"; this.renderResults(); return this.run(); }
       if (k === "char") return this.type(e.key.toLowerCase());
       if (k === "backspace") { if (this.q) { this.q = this.q.slice(0, -1); this.changed(); } return; }
       if (this.zone === "keys") {
@@ -809,7 +840,9 @@
       }
       this.refocus();
     },
-  };
+   }; }
+  const Search = makeSearch();
+  const MovieSearch = makeSearch(true);
 
   // ---- Movierulz movies: poster catalogue and explicit torrent version selection --------------------------
   const Movies = {
@@ -858,7 +891,7 @@
     },
     controls() {
       this.r.controls.innerHTML = "";
-      this.btns = [Details.button(I.refresh, "Refresh", "small", () => this.load(this.path))];
+      this.btns = [Details.button(I.search, "Search movies", "small primary", () => go("moviesearch")), Details.button(I.refresh, "Refresh", "small", () => this.load(this.path))];
       if (this.state !== "loading" && this.history.length) this.btns.push(Details.button(I.back, "Previous", "small", () => this.load(this.history[this.history.length - 1], "previous")));
       if (this.state !== "loading" && this.next) this.btns.push(Details.button(I.play, "Next page", "small", () => this.load(this.next, "next")));
       this.btns.forEach(button => this.r.controls.appendChild(button));
@@ -952,7 +985,8 @@
   // ---- Saved (downloads) -----------------------------------------------------------------------------------
   const Downloads = {
     el: h(`<section class="screen dl hidden">
-      <div class="dl-head"><h1>Saved for offline</h1><div class="store" data-r="store"></div></div>
+      <div class="dl-head"><h1>Downloads</h1></div>
+      <section class="storage-panel" aria-label="TV storage"><div class="storage-summary"><strong data-r="free">TV storage</strong><span data-r="total"></span></div><div class="storage-detail"><div class="storage-meter" data-r="meter" role="meter" aria-label="TV storage used" aria-valuemin="0" aria-valuemax="100"><i data-r="fill"></i></div><p data-r="store"></p></div></section>
       <div class="dl-list"><div class="dl-in" data-r="in"></div></div>
     </section>`),
     rows: new Map(), order: [], r: 0, c: 1,
@@ -1009,9 +1043,23 @@
       this._ids = ids;
       const st = this.refs.store;
       if (TORRENTS) {
-        const sg = this.storeAt && Date.now() - this.storeAt < 10000 ? this.storeCache : (this.storeCache = Engine.storage(), this.storeAt = Date.now(), this.storeCache);
-        st.textContent = (sg.used ? bytes(sg.used) + " used by Matinee  ·  " : "") + (sg.free ? bytes(sg.free) + " free on this TV" : "");
-      } else st.textContent = "";
+        const sg = !force && this.storeAt && Date.now() - this.storeAt < 5000 ? this.storeCache : (this.storeCache = Engine.storage(), this.storeAt = Date.now(), this.storeCache);
+        const known = typeof sg.free === "number" && sg.available !== false;
+        const percent = sg.total > 0 ? clamp((sg.total - sg.free) / sg.total * 100, 0, 100) : 0;
+        const low = known && sg.free < 1e9;
+        this.refs.free.textContent = known ? bytes(sg.free) + " free" : "Storage unavailable";
+        this.refs.total.textContent = sg.total > 0 ? bytes(sg.total) + " total on this TV" : "";
+        this.refs.fill.style.width = percent + "%";
+        this.refs.meter.setAttribute("aria-valuenow", String(Math.round(percent)));
+        this.refs.meter.classList.toggle("hidden", !known || !sg.total);
+        this.el.classList.toggle("low-space", low);
+        st.textContent = known ? (sg.total > 0 ? bytes(Math.max(0, sg.total - sg.free)) + " used on TV · " : "") + bytes(sg.used || 0) + " in Matinee downloads" + (low ? " · Low space: delete saved titles to free storage." : "") : "Couldn't read storage. Reopen Downloads to try again.";
+      } else {
+        this.refs.free.textContent = "TV storage";
+        this.refs.total.textContent = "Available in the Android TV app";
+        this.refs.meter.classList.add("hidden");
+        st.textContent = "Download and storage information is available on your TV.";
+      }
       const rows = list.map((s) => this.row(s));
       for (const [id, e] of this.rows) if (!list.some((s) => s.id === id)) this.rows.delete(id);
       if (changed) {
@@ -1020,7 +1068,7 @@
         if (!rows.length) {
           box.appendChild(h(`<div class="center-msg" style="left:0;top:180px"><h2>Nothing saved yet</h2><p>${TORRENTS
             ? "Open a film or an episode and choose Save for offline. Saved titles play without the internet. They download while Matinee is open."
-            : "Saving for offline needs the Matinee app on Android TV. In a browser, titles stream straight from archive.org."}</p></div>`));
+            : "Saving for offline needs the Matinee app on Android TV."}</p></div>`));
         }
         rows.forEach((e) => box.appendChild(e));
         this.order = rows;
@@ -1079,7 +1127,7 @@
   const About = {
     el: h(`<section class="screen aboutpg hidden"><div class="a-body">
       <h1>About Matinee</h1>
-      <p>Matinee’s home shelves show public-domain and Creative Commons films and television from the Internet Archive. The Android app also searches public torrent providers directly from your TV. External results have no verified licence information.</p>
+      <p>Matinee browses Movierulz with Telugu movies first, followed by the latest releases and language categories. Search movies and choose a torrent version to play or save on your TV.</p>
       <p data-r="how"></p>
       <dl class="facts" data-r="facts"></dl>
       <div class="a-acts" data-r="acts"></div>
@@ -1089,14 +1137,14 @@
       this.r = this.r || refs(this.el);
       Backdrop.set("");
       this.r.how.textContent = TORRENTS
-        ? "Films stream over BitTorrent using the Archive's own torrents, which also download straight from archive.org when few people are sharing. While a title downloads, Matinee shares it with other viewers too. Saved titles play without the internet."
-        : "In this browser, films stream straight from archive.org. The Android TV app adds BitTorrent streaming and saving for offline.";
+        ? "Movies stream over BitTorrent from the version you select. Only supported video files are downloaded. Saved titles play without the internet; downloads run while Matinee is open."
+        : "This is the browser preview. Direct movie browsing, BitTorrent playback, downloads and TV storage information need the Android TV app.";
       const sg = TORRENTS ? Engine.storage() : {};
       const facts = [
         ["Version", call("version") || "web"],
-        ["Catalogue", "Internet Archive · public domain and Creative Commons only"],
+        ["Catalogue", "Movierulz · Telugu, Tamil, Hindi, Malayalam and English"],
         ["Torrent search", C.searchDescription()],
-        ["Playback", TORRENTS ? "BitTorrent, with archive.org as a web seed" : "Direct from archive.org"],
+        ["Playback", TORRENTS ? "BitTorrent from the selected movie version" : "Available in the Android TV app"],
         ["Files", "Videos only: other files are never downloaded, and fake videos are deleted"],
         TORRENTS ? ["Sharing", "Up to 512 KB/s while a title downloads"] : null,
         TORRENTS ? ["Storage", bytes(sg.used || 0) + " used · " + bytes(sg.free || 0) + " free"] : null,
@@ -1121,10 +1169,10 @@
             toast(C.searchApi() ? "Torrent search server saved." : "Torrent search disabled.");
           } catch (error) { toast(error.message || "Enter a valid server address."); }
         }),
-        Details.button(I.refresh, "Refresh the programme", "", () => {
+        Details.button(I.refresh, "Refresh movies", "", () => {
           Object.keys(localStorage).filter((k) => k.startsWith("matinee.c.")).forEach((k) => localStorage.removeItem(k));
           if (Home.built) Home.reload();
-          toast("Fetching a fresh programme from the Internet Archive.");
+          toast("Refreshing the Movierulz movie categories.");
         }),
         Details.button(I.trash, "Clear watch history", "", () => Dialog.open({
           title: "Clear watch history?",
@@ -1437,7 +1485,7 @@
   }
 
   // ---- Router ----------------------------------------------------------------------------------------------
-  const S = { home: Home, movies: Movies, movie: MoviePage, details: Details, search: Search, downloads: Downloads, about: About };
+  const S = { home: Home, movies: Movies, movie: MoviePage, details: Details, search: Search, moviesearch: MovieSearch, downloads: Downloads, about: About };
   const TOP = ["home", "movies", "search", "downloads", "about"];
   const screensEl = $("#screens");
   Object.values(S).forEach((s) => screensEl.appendChild(s.el));
@@ -1475,7 +1523,11 @@
   function handle(k, e) {
     if (Dialog.active) return Dialog.key(k);
     if (Player.active) return Player.key(k, e);
-    if (k === "search") { if (curName !== "search") top("search"); return; }
+    if (k === "search") {
+      if (curName === "movies" || curName === "movie") go("moviesearch");
+      else if (curName !== "search" && curName !== "moviesearch") top("search");
+      return;
+    }
     if (Rail.open) return Rail.key(k);
     if (k === "back") return back();
     if (!cur) return;
@@ -1483,9 +1535,9 @@
   }
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const typing = curName === "search" && !Dialog.active && !Player.active && !Rail.open;
+    const typing = (curName === "search" || curName === "moviesearch") && !Dialog.active && !Player.active && !Rail.open;
     let k = null;
-    if (typing && e.key.length === 1 && /[a-z0-9 ]/i.test(e.key)) k = "char";
+    if (typing && e.key.length === 1) k = "char";
     else if (typing && e.key === "Backspace") k = "backspace";
     else k = KEYMAP[e.key] || CODEMAP[e.keyCode] || (e.key === "Backspace" ? "back" : null);
     if (!k) return;

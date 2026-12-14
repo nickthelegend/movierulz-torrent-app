@@ -5,6 +5,14 @@
   const available = () => !!native && typeof native.startMoviePage === 'function';
   const blocked = /\b(adult|porn|xxx|erotic|erotica|nude|naked|sex)\b/i;
   const records = new Map();
+  const HOME_SHELVES = [
+    { id: 'telugu', title: 'Telugu movies', path: '/category/telugu-featured/' },
+    { id: 'latest', title: 'Latest movies', path: '/movies/' },
+    { id: 'tamil', title: 'Tamil movies', path: '/category/tamil-featured/' },
+    { id: 'hindi', title: 'Hindi movies', path: '/category/bollywood-featured/' },
+    { id: 'malayalam', title: 'Malayalam movies', path: '/category/malayalam-featured/' },
+    { id: 'english', title: 'English movies', path: '/category/hollywood-featured/' },
+  ];
   function remember(item) {
     records.set(item.id, item);
     try {
@@ -119,14 +127,27 @@
     } finally { signal?.removeEventListener('abort', abort); native.cancelMoviePage(id); }
   }
   const list = async (path = '/movies/', options) => { const result = await page(path, options); return parseListing(result.html, result.url); };
+  async function shelf(def, { fresh = false } = {}) {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem('matinee.home.' + def.id)); } catch { /* no saved catalogue */ }
+    if (!fresh && saved?.items?.length && Date.now() - saved.at < 5 * 60000) return saved.items.map(remember);
+    try {
+      const result = await list(def.path, { fresh });
+      if (result.items.length) { try { localStorage.setItem('matinee.home.' + def.id, JSON.stringify({ at: Date.now(), items: result.items })); } catch { /* storage full */ } }
+      return result.items;
+    } catch (error) {
+      if (saved?.items?.length) { const items = saved.items.map(remember); items.stale = true; return items; }
+      throw error;
+    }
+  }
   const detail = async (item, options) => { const result = await page(item.sourceUrl, options); return parseDetail(result.html, result.url, item); };
-  async function search(text, options) {
+  async function search(text, options = {}) {
     try { return await list('/search_movies?s=' + encodeURIComponent(text.trim()), options); }
     catch (error) {
-      if (options.signal.aborted) throw error;
+      if (options.signal?.aborted) throw error;
       // A blocked search must not erase movies already available through ordinary catalogue pages.
       try { await list('/movies/', options); } catch { /* existing records can still supply local matches */ }
-      if (options.signal.aborted) throw error;
+      if (options.signal?.aborted) throw error;
       const found = new Map(records);
       for (const key of Object.keys(localStorage).filter(k => k.startsWith('matinee.movie.'))) {
         try { const item = JSON.parse(localStorage.getItem(key)); if (item?.id && !found.has(item.id)) found.set(item.id, item); } catch { /* ignore old cache entries */ }
@@ -136,15 +157,37 @@
       return { items, warning: 'Movierulz search is unavailable; showing matches from loaded movie pages. Browse Movies or try again later.' };
     }
   }
+  async function findMovies(text, { signal, onUpdate } = {}) {
+    const names = ['Movierulz', 'Movie indexers'];
+    const slots = [null, null], warnings = [[], []], done = [false, false];
+    function snapshot() {
+      const seen = new Set();
+      const items = slots.flatMap(slot => slot || []).filter(item => { if (seen.has(item.id)) return false; seen.add(item.id); return true; });
+      return { items, warning: [...new Set(warnings.flat())].join('. '), pending: names.filter((_, index) => !done[index]) };
+    }
+    const tasks = [search(text, { signal }), C.searchMovieTorrents(text, { signal })];
+    await Promise.all(tasks.map(async (task, index) => {
+      try {
+        const result = await task;
+        slots[index] = result.items;
+        warnings[index] = result.warning ? [result.warning] : result.warnings || [];
+      } catch (error) { warnings[index] = [names[index] + ': ' + error.message]; }
+      done[index] = true;
+      if (!signal?.aborted) onUpdate?.(snapshot());
+    }));
+    if (signal?.aborted) throw new Error('Movie search cancelled');
+    if (slots.every(slot => slot === null)) throw new Error(warnings.flat().join('. '));
+    return snapshot();
+  }
   function release(item, version) {
     const torrent = { ...item, id: 'ts-' + version.hash, magnet: version.magnet, quality: version.label, videos: undefined };
     delete torrent.releases;
     C.registerTorrent(torrent);
     return torrent;
   }
-  window.MovieSite = { available, list, detail, release, recall, parseListing, parseDetail, parseMagnet, siteUrl };
+  window.MovieSite = { available, HOME_SHELVES, shelf, list, detail, search, findMovies, release, recall, parseListing, parseDetail, parseMagnet, siteUrl };
   const thumb = C.thumb;
-  C.thumb = id => id.startsWith('mr-') ? recall(id)?.poster || thumb(id) : thumb(id);
+  C.thumb = id => id.startsWith('mr-') ? recall(id)?.poster || thumb('ts-' + '0'.repeat(40)) : thumb(id);
   const find = C.find, cancel = C.cancelSearch;
   let controller, generation = 0;
   C.cancelSearch = () => { controller?.abort(); generation++; cancel(); };

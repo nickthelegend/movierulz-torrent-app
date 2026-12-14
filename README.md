@@ -1,5 +1,7 @@
 # Movie Rulz Torrent Downloader
 
+[Download Android TV APK 1.0.3](https://github.com/nickthelegend/movierulz-torrent-app/raw/refs/heads/master/tv/android/out/matinee-1.0.3.apk) · [TV setup and source](tv/README.md)
+
 
 [MovieRulz-TorrentDownloader.apk]()
 
