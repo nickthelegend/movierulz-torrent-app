@@ -1,0 +1,9 @@
+{
+  "name": "matinee-search-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node index.mjs", "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "torrent-search-api": "2.1.4" }
+}

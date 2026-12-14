@@ -1,0 +1,11 @@
+# Matinee TV build outputs and secrets
+android/build/
+android/build-debug/
+android/out/*
+!android/out/matinee-1.0.2.apk
+android/keystore/
+tests/node_modules/
+server/node_modules/
+tests/.profiles/
+tests/out/
+.DS_Store

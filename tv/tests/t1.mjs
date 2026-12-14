@@ -1,0 +1,32 @@
+import { connect, key, sleep, screencap, toShelf } from "./dev.mjs";
+const { b, page } = await connect();
+const errs = []; page.on("pageerror", (e) => errs.push(e.message)); page.on("console", (m) => m.type() === "error" && errs.push(m.text()));
+const st = () => page.evaluate(() => window.__matinee.state());
+screencap("out/device/01-home.png");
+await toShelf(page, "tv");
+console.log("focus:", (await st()).focus);
+await key("ok");
+for (let i = 0; i < 40 && !/Play|Resume/.test((await st()).focus || ""); i++) await sleep(500);
+console.log("details focus:", (await st()).focus);
+await key("right", 3); await key("down", 1);
+console.log("episode:", (await st()).focus);
+screencap("out/device/02-series.png");
+const t0 = Date.now();
+await key("ok");
+let s;
+for (let i = 0; i < 120; i++) {
+  s = await st();
+  const eng = await page.evaluate(() => JSON.parse(window.MatineeNative.status()));
+  const e = eng[0] || {};
+  const f = (e.files || [])[0] || {};
+  if (i % 4 === 0) console.log(`${((Date.now() - t0) / 1000).toFixed(0)}s mode=${s.player?.mode} started=${s.player?.started} t=${s.player?.t?.toFixed(1)} | engine phase=${e.phase} state=${e.state} rate=${e.rate} peers=${e.peers} seeds=${e.seeds} file=${f.name} ${f.done}/${f.size}`);
+  if (s.player && s.player.started && s.player.t > 3) break;
+  await sleep(500);
+}
+console.log("first frame after", ((Date.now() - t0) / 1000).toFixed(1), "s", JSON.stringify(s.player));
+await sleep(4000);
+s = await st(); console.log("after 4s t=", s.player?.t?.toFixed(1), "mode", s.player?.mode, s.player?.w + "x" + s.player?.h);
+await key("up"); await sleep(800);
+screencap("out/device/03-player.png");
+console.log("errors:", errs);
+b.disconnect();

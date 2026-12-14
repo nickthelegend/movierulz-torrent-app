@@ -1,0 +1,28 @@
+import { connect, key, sleep, state, screencap, toShelf } from "./dev.mjs";
+const { b, page } = await connect();
+const errs = []; page.on("pageerror", (e) => errs.push(e.message)); page.on("console", (m) => m.type() === "error" && errs.push(m.text()));
+const until = async (fn, ms) => { const t = Date.now(); for (;;) { const s = await state(page); if (fn(s)) return s; if (Date.now() - t > ms) return s; await sleep(500); } };
+let s = await state(page);
+for (let i = 0; i < 4 && s.screen !== "home"; i++) { await key("back"); await sleep(700); s = await state(page); }
+await toShelf(page, "tv");
+await key("ok");
+s = await until((s) => /Play|Resume/.test(s.focus || ""), 20000);
+await key("down"); await sleep(300);
+await key("up", 1, 120);
+for (let i = 0; i < 30 && !/^01/.test((await state(page)).focus || ""); i++) await key("up", 1, 120);
+console.log("episode:", (await state(page)).focus);
+await key("ok");
+s = await until((s) => s.player && s.player.started && s.player.t > 1, 90000);
+console.log("ep1 playing", s.player?.file, "d=", s.player?.d?.toFixed(0), "mode", s.player?.mode);
+for (let i = 0; i < 32; i++) await key("right", 1, 90);
+await sleep(1200);
+await sleep(400);
+s = await state(page); console.log("seek target t=", s.player.t.toFixed(0), "/", s.player.d.toFixed(0));
+s = await until((s) => s.player && s.player.card, 240000);
+console.log("up next card:", s.player?.card, "t=", s.player?.t?.toFixed(0), "|", await page.$eval("#pCard", (e) => e.textContent.replace(/\s+/g, " ").trim()).catch(() => "-"));
+screencap("out/device/12-up-next.png");
+s = await until((s) => s.player && !s.player.card && /s01e02/i.test(s.player.file || "") && s.player.started, 90000);
+console.log("auto-played:", s.player?.file, "started", s.player?.started, "t", s.player?.t?.toFixed(1));
+await key("back"); await sleep(800);
+console.log("errors:", errs);
+b.disconnect();
